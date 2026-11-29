@@ -1,3 +1,10 @@
+## [4.0.7](https://github.com/derBobby/java-pipelines/compare/v4.0.6...v4.0.7) (2026-11-29)
+
+
+### Bug Fixes
+
+* use a supported Node.js version for semantic-release ([caf6fe9](https://github.com/derBobby/java-pipelines/commit/caf6fe9b48d70dd99cc288fd2f62a8f1c5ac46e0))
+
 ## [4.0.6](https://github.com/derBobby/java-pipelines/compare/v4.0.5...v4.0.6) (2025-02-23)
 
 
