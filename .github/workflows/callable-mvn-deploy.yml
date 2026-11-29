@@ -67,7 +67,9 @@ jobs:
       - name: Extract app version from pom.xml
         id: extract-app-version
         run: |
-          echo "app-version=$(mvn help:evaluate -Dexpression=project.version -q -DforceStdout)" >> $GITHUB_OUTPUT
+          mvn help:evaluate -q -Dexpression=project.version -Doutput="$RUNNER_TEMP/app-version"
+          version=$(cat "$RUNNER_TEMP/app-version")
+          echo "app-version=${version:?Missing Maven project version}" >> "$GITHUB_OUTPUT"
 
       - id: jar-cache-key-step
         name: Create cache key
@@ -80,6 +82,8 @@ jobs:
           key: ${{ steps.jar-cache-key-step.outputs.jar-cache-key }}
 
       - name: Maven deploy
+        # CI-only commits keep the placeholder POM version. Their JAR is still used for the image.
+        if: steps.extract-app-version.outputs.app-version != '0.0.0'
         run: mvn --batch-mode --file pom.xml deploy -DskipTests
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
