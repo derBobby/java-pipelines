@@ -1,3 +1,10 @@
+## [4.0.8](https://github.com/derBobby/java-pipelines/compare/v4.0.7...v4.0.8) (2026-11-29)
+
+
+### Bug Fixes
+
+* skip Maven deploy for placeholder version ([425f6f4](https://github.com/derBobby/java-pipelines/commit/425f6f499414f7a2c392bb681b26e9f49937d3e4))
+
 ## [4.0.7](https://github.com/derBobby/java-pipelines/compare/v4.0.6...v4.0.7) (2026-11-29)
 
 
