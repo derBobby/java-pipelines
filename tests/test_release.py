@@ -75,6 +75,24 @@ class ReleaseContract(unittest.TestCase):
         self.assertEqual(self.candidate()["candidate"], "0.1.1-rc.1")
         self.assertEqual(self.git("rev-parse", "v0.1.0^{commit}"), first["commit"])
 
+    def test_requalify_minor_candidate_after_earlier_patch_is_promoted(self):
+        self.git("tag", "v1.0.0")
+        self.commit("fix: patch candidate")
+        patch_release = self.qualify()
+        self.commit("feat: minor candidate")
+        minor = self.qualify("2")
+        self.git("checkout", "-q", patch_release["commit"])
+        pipeline.plan_promotion(self.state)
+        pipeline.publish(self.state, "PROD")
+        self.git("checkout", "-q", minor["commit"])
+        with self.assertRaisesRegex(ValueError, "baseline has changed"):
+            pipeline.plan_promotion(self.state)
+        updated = self.qualify("3")
+        self.assertEqual(updated["candidate"], "1.1.0-rc.2")
+        self.assertEqual(updated["base"], "1.0.1")
+        pipeline.plan_promotion(self.state)
+        self.assertEqual(pipeline.load(self.state / "receipt.json"), updated)
+
     def test_no_proof_for_failed_test_or_another_commit(self):
         self.candidate()  # A build plan alone is not evidence that TEST passed.
         with self.assertRaisesRegex(ValueError, "no successful TEST"):

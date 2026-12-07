@@ -114,9 +114,11 @@ def plan_candidate(directory):
         return
     for tag in candidates():
         if tag.startswith(f"v{version}-rc."):
-            save(directory / "receipt.json", read_receipt(tag, repositories))
-            print(f"{tag} already passed TEST")
-            return
+            receipt = read_receipt(tag, repositories)
+            if "base" in receipt and receipt["base"] == stable:
+                save(directory / "receipt.json", receipt)
+                print(f"{tag} already passed TEST")
+                return
     pattern = rf"v{re.escape(version)}-rc\.([1-9][0-9]*)"
     counters = [int(m[1]) for tag in tags(f"v{version}-rc.*") if (m := re.fullmatch(pattern, tag))]
     candidate = f"{version}-rc.{max(counters, default=0) + 1}"
