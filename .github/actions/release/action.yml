@@ -1,0 +1,147 @@
+name: Run the tested image release
+description: Shared implementation of the TEST and PROD workflows
+inputs:
+  stage:
+    description: TEST or PROD
+    required: true
+  registry:
+    description: Registry hostname
+    required: true
+  images:
+    description: Image build definitions
+    required: true
+  registry-user:
+    description: Registry login
+    required: true
+  registry-password:
+    description: Registry password
+    required: true
+  deploy-config:
+    description: Application deployment adapter configuration
+    required: false
+  token:
+    description: Token of the calling repository
+    required: true
+
+outputs:
+  receipt:
+    description: Verified release receipt or empty for a skipped run
+    value: ${{ steps.result.outputs.receipt }}
+
+runs:
+  using: composite
+  steps:
+    - name: Check the branch head and select the release
+      id: plan
+      shell: bash
+      working-directory: app
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        REGISTRY: ${{ inputs.registry }}
+        IMAGES: ${{ inputs.images }}
+        STAGE: ${{ inputs.stage }}
+      run: |
+        set -euo pipefail
+        tip=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$GITHUB_REF_NAME" --jq .object.sha)
+        if [[ "$tip" != "$GITHUB_SHA" ]]; then
+          echo "Superseded by $tip; skipping $GITHUB_SHA"
+          exit 0
+        fi
+        state=$(mktemp -d "$RUNNER_TEMP/tested-release.XXXXXXXX")
+        echo "state=$state" >> "$GITHUB_OUTPUT"
+        if [[ "$STAGE" == TEST ]]; then
+          python3 -m venv "$state/venv"
+          "$state/venv/bin/python" -m pip install --disable-pip-version-check commitizen==4.10.0
+          PATH="$state/venv/bin:$PATH" python3 ../pipeline/scripts/release/pipeline.py candidate "$state"
+        else
+          python3 ../pipeline/scripts/release/pipeline.py promotion "$state"
+        fi
+        if [[ -f "$state/plan.json" ]]; then
+          echo 'build=true' >> "$GITHUB_OUTPUT"
+        elif [[ ! -f "$state/receipt.json" ]]; then
+          exit 0
+        fi
+        echo 'active=true' >> "$GITHUB_OUTPUT"
+
+    - name: Set up registry access
+      if: steps.plan.outputs.active == 'true'
+      shell: bash
+      env:
+        REGISTRY: ${{ inputs.registry }}
+        REGISTRY_USER: ${{ inputs.registry-user }}
+        REGISTRY_PASSWORD: ${{ inputs.registry-password }}
+        STATE: ${{ steps.plan.outputs.state }}
+      run: |
+        set -euo pipefail
+        GOBIN="$STATE/bin" go install github.com/google/go-containerregistry/cmd/crane@v0.20.7
+        echo "$STATE/bin" >> "$GITHUB_PATH"
+        printf '%s' "$REGISTRY_PASSWORD" | docker login "$REGISTRY" --username "$REGISTRY_USER" --password-stdin
+
+    - name: Build and push candidate images
+      if: steps.plan.outputs.build == 'true'
+      working-directory: app
+      shell: bash
+      env:
+        REGISTRY: ${{ inputs.registry }}
+        IMAGES: ${{ inputs.images }}
+        STATE: ${{ steps.plan.outputs.state }}
+      run: python3 ../pipeline/scripts/release/pipeline.py build "$STATE"
+
+    - name: Deploy candidate images and verify TEST
+      if: steps.plan.outputs.build == 'true'
+      working-directory: app
+      shell: bash
+      env:
+        DEPLOY_CONFIG: ${{ inputs.deploy-config }}
+        STATE: ${{ steps.plan.outputs.state }}
+      run: |
+        install -m 0444 "$STATE/receipt.json" "$STATE/deployment.json"
+        ./.github/scripts/deploy-and-verify TEST "$STATE/deployment.json"
+
+    - name: Verify the tested digests and tag the stable images
+      if: steps.plan.outputs.active == 'true' && inputs.stage == 'PROD'
+      working-directory: app
+      shell: bash
+      env:
+        STATE: ${{ steps.plan.outputs.state }}
+      run: python3 ../pipeline/scripts/release/pipeline.py aliases "$STATE" --stage PROD
+
+    - name: Record the successful TEST or publish the stable Git tag
+      if: steps.plan.outputs.active == 'true'
+      working-directory: app
+      shell: bash
+      env:
+        STATE: ${{ steps.plan.outputs.state }}
+        STAGE: ${{ inputs.stage }}
+        PUSH_TOKEN: ${{ inputs.token }}
+        GIT_CONFIG_COUNT: '1'
+        GIT_CONFIG_KEY_0: credential.helper
+        GIT_CONFIG_VALUE_0: '!f() { if test "$1" = get; then printf "username=x-access-token\npassword=%s\n" "$PUSH_TOKEN"; fi; }; f'
+      run: python3 ../pipeline/scripts/release/pipeline.py publish "$STATE" --stage "$STAGE"
+
+    - name: Tag the qualified RC images
+      if: steps.plan.outputs.active == 'true' && inputs.stage == 'TEST'
+      working-directory: app
+      shell: bash
+      env:
+        STATE: ${{ steps.plan.outputs.state }}
+      run: python3 ../pipeline/scripts/release/pipeline.py aliases "$STATE" --stage TEST
+
+    - name: Deploy the tested digests and verify PROD
+      if: steps.plan.outputs.active == 'true' && inputs.stage == 'PROD'
+      working-directory: app
+      shell: bash
+      env:
+        DEPLOY_CONFIG: ${{ inputs.deploy-config }}
+        STATE: ${{ steps.plan.outputs.state }}
+      run: |
+        install -m 0444 "$STATE/receipt.json" "$STATE/deployment.json"
+        ./.github/scripts/deploy-and-verify PROD "$STATE/deployment.json"
+
+    - name: Return the release receipt
+      id: result
+      if: steps.plan.outputs.active == 'true'
+      shell: bash
+      env:
+        STATE: ${{ steps.plan.outputs.state }}
+      run: echo "receipt=$(jq -c . "$STATE/receipt.json")" >> "$GITHUB_OUTPUT"

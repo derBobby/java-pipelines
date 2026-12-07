@@ -1,0 +1,66 @@
+name: Build and qualify release candidate
+
+on:
+  workflow_call:
+    inputs:
+      registry:
+        description: Zot hostname with optional port
+        required: true
+        type: string
+      images:
+        description: JSON map of registry repository paths to context and dockerfile
+        required: true
+        type: string
+    outputs:
+      receipt:
+        description: JSON release receipt including commit, candidate, version and image digests
+        value: ${{ jobs.release.outputs.receipt }}
+    secrets:
+      REGISTRY_USER:
+        required: true
+      REGISTRY_PASSWORD:
+        required: true
+      DEPLOY_CONFIG:
+        description: Optional opaque configuration for the application deployment adapter
+        required: false
+
+concurrency:
+  group: tested-image-release-${{ github.repository }}
+  queue: max
+
+jobs:
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/develop' && !github.event.deleted && !github.event.forced
+    runs-on: ubuntu-latest
+    environment: TEST
+    outputs:
+      receipt: ${{ steps.release.outputs.receipt }}
+    permissions:
+      contents: write
+    steps:
+      - name: Check out the application
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          path: app
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Load this workflow's implementation at its resolved revision
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: pipeline
+          persist-credentials: false
+
+      - id: release
+        uses: ./pipeline/.github/actions/release
+        with:
+          stage: TEST
+          registry: ${{ inputs.registry }}
+          images: ${{ inputs.images }}
+          registry-user: ${{ secrets.REGISTRY_USER }}
+          registry-password: ${{ secrets.REGISTRY_PASSWORD }}
+          deploy-config: ${{ secrets.DEPLOY_CONFIG }}
+          token: ${{ github.token }}

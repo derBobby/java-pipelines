@@ -1,0 +1,40 @@
+name: Check tested-image workflows
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/*release*.yml'
+      - '.github/actions/release/**'
+      - 'scripts/release/**'
+      - 'tests/*release*.py'
+      - 'tests/smoke_registry.py'
+
+permissions:
+  contents: read
+
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Install release tools
+        run: |
+          python3 -m venv "$RUNNER_TEMP/release-tools"
+          "$RUNNER_TEMP/release-tools/bin/pip" install commitizen==4.10.0
+          GOBIN="$RUNNER_TEMP/release-tools/bin" go install github.com/google/go-containerregistry/cmd/crane@v0.20.7
+          echo "$RUNNER_TEMP/release-tools/bin" >> "$GITHUB_PATH"
+
+      - name: Test release selection and failure cases
+        run: python3 -m unittest discover -s tests -v
+
+      - name: Exercise multi-image promotion against a disposable registry
+        run: |
+          set -euo pipefail
+          registry=$(docker run --detach --rm --publish 127.0.0.1::5000 registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373)
+          trap 'docker stop "$registry" >/dev/null' EXIT
+          address=$(docker port "$registry" 5000/tcp)
+          curl -fsS --retry 10 --retry-connrefused "http://$address/v2/" >/dev/null
+          python3 tests/smoke_registry.py "$address"
