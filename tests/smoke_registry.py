@@ -45,9 +45,13 @@ def main(registry):
         pipeline.publish(state, "TEST")
         pipeline.registry_tags(state, "TEST")
         pipeline.plan_promotion(state)
+        pipeline.registry_tags(state, "PROD", check_only=True)
+        for repo in receipt["images"]:
+            assert receipt["version"] not in pipeline.output("crane", "ls", repo).splitlines()
         for _ in range(2):
-            pipeline.registry_tags(state, "PROD")
+            pipeline.registry_tags(state, "PROD", check_only=True)
             pipeline.publish(state, "PROD")
+            pipeline.registry_tags(state, "PROD")
         for repo, digest in receipt["images"].items():
             assert pipeline.output("crane", "digest", f"{repo}:{receipt['version']}") == digest
         # A conflicting existing tag must block promotion without overwriting it.

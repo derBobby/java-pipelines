@@ -98,13 +98,13 @@ runs:
         install -m 0444 "$STATE/receipt.json" "$STATE/deployment.json"
         ./.github/scripts/deploy-and-verify TEST "$STATE/deployment.json"
 
-    - name: Verify the tested digests and tag the stable images
+    - name: Check all sources and stable destinations before reserving the release
       if: steps.plan.outputs.active == 'true' && inputs.stage == 'PROD'
       working-directory: app
       shell: bash
       env:
         STATE: ${{ steps.plan.outputs.state }}
-      run: python3 ../pipeline/scripts/release/pipeline.py aliases "$STATE" --stage PROD
+      run: python3 ../pipeline/scripts/release/pipeline.py verify "$STATE" --stage PROD
 
     - name: Record the successful TEST or publish the stable Git tag
       if: steps.plan.outputs.active == 'true'
@@ -119,13 +119,14 @@ runs:
         GIT_CONFIG_VALUE_0: '!f() { if test "$1" = get; then printf "username=x-access-token\npassword=%s\n" "$PUSH_TOKEN"; fi; }; f'
       run: python3 ../pipeline/scripts/release/pipeline.py publish "$STATE" --stage "$STAGE"
 
-    - name: Tag the qualified RC images
-      if: steps.plan.outputs.active == 'true' && inputs.stage == 'TEST'
+    - name: Publish image aliases for the recorded release
+      if: steps.plan.outputs.active == 'true'
       working-directory: app
       shell: bash
       env:
         STATE: ${{ steps.plan.outputs.state }}
-      run: python3 ../pipeline/scripts/release/pipeline.py aliases "$STATE" --stage TEST
+        STAGE: ${{ inputs.stage }}
+      run: python3 ../pipeline/scripts/release/pipeline.py aliases "$STATE" --stage "$STAGE"
 
     - name: Deploy the tested digests and verify PROD
       if: steps.plan.outputs.active == 'true' && inputs.stage == 'PROD'

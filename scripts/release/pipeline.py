@@ -164,7 +164,7 @@ def plan_promotion(directory):
     save(directory / "receipt.json", receipt)
 
 
-def registry_tags(directory, stage):
+def registry_tags(directory, stage, *, check_only=False):
     receipt = load(directory / "receipt.json")
     alias = receipt["candidate"] if stage == "TEST" else receipt["version"]
     missing = []
@@ -178,6 +178,8 @@ def registry_tags(directory, stage):
                 raise ValueError(f"conflicting registry tag: {repository}:{alias}")
         else:
             missing.append((repository, digest))
+    if check_only:
+        return
     for repository, digest in missing:
         subprocess.run(["crane", "tag", f"{repository}@{digest}", alias], check=True)
         if output("crane", "digest", f"{repository}:{alias}") != digest:
@@ -197,16 +199,18 @@ def publish(directory, stage):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=["candidate", "build", "promotion", "aliases", "publish"])
+    parser.add_argument("command", choices=["candidate", "build", "promotion", "verify", "aliases", "publish"])
     parser.add_argument("directory", type=Path)
     parser.add_argument("--stage", choices=("TEST", "PROD"))
     args = parser.parse_args()
     args.directory.mkdir(exist_ok=True, parents=True)
-    if args.command in ("aliases", "publish"):
+    if args.command in ("verify", "aliases", "publish"):
         if not args.stage:
             parser.error("--stage is required")
-        function = registry_tags if args.command == "aliases" else publish
-        function(args.directory, args.stage)
+        if args.command == "publish":
+            publish(args.directory, args.stage)
+        else:
+            registry_tags(args.directory, args.stage, check_only=args.command == "verify")
     else:
         {"candidate": plan_candidate, "build": build, "promotion": plan_promotion}[args.command](args.directory)
 

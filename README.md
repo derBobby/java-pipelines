@@ -121,7 +121,7 @@ and the application commit are shortened here for readability):
   gives the registry images the matching RC alias. No release commit is needed.
 - On PROD, the workflow looks up the RC attached to the exact application
   commit. It validates the repository, commit, image set and digests before
-  publishing the stable aliases and Git tag and calling the adapter. A newer
+  reserving the version with a Git tag, adding the stable image aliases and calling the adapter. A newer
   RC on TEST can coexist with the selected commit. A changed stable baseline
   requires a fresh RC on develop. A failed PROD adapter can be retried with
   the same release. The stable Git tag records publication; the workflow result
@@ -130,8 +130,8 @@ and the application commit are shortened here for readability):
   Runs superseded on their own branch skip work. Once a TEST receipt exists,
   retries can recover missing image aliases without rebuilding. Existing aliases
   are checked against the receipt before any missing aliases are added.
-  A conflicting alias stops the release. Failed builds or tests can leave
-  temporary `build-RUN_ID-RUN_ATTEMPT` tags.
+  A conflicting alias stops the release. Every pushed build can leave a temporary
+  `build-RUN_ID-RUN_ATTEMPT` tag until registry retention removes it.
 
 ## Local checks
 
